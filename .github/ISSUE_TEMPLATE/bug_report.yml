@@ -1,0 +1,39 @@
+name: うまくいかない・不具合
+description: 手順のどこかで止まった、思ったとおりにならなかった
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        書ける所だけで大丈夫です。
+        **元の絵や、自分のキャラの画像を貼るときは、公開されてもよい物だけにしてください。**
+  - type: dropdown
+    id: step
+    attributes:
+      label: どの手順ですか
+      options:
+        - 2. レイヤーに分ける（See-through・Kaggle）
+        - 3. 描き直し（描き直し1〜3.bat、PixAI）
+        - 3. 自動で描き直す（描き直し1b.bat、Forge）
+        - 4. 自動でリグを作る（psd2live）
+        - 5. 仕上げ（仕上げ.bat）
+        - 6. 配信（VTube Studio・live_web）
+        - そのほか
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 何が起きましたか
+      description: 黒い画面に出た文字は、そのまま貼ってください（スクリーンショットでもかまいません）。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: どうなってほしかったですか
+  - type: input
+    id: versions
+    attributes:
+      label: 使っている版
+      description: 分かる物だけ。例：Windows 11、Python 3.12、psd2live 3.9.1

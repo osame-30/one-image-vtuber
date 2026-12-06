@@ -1,0 +1,1 @@
+{"name":"psd-writer","private":true,"type":"module","dependencies":{"ag-psd":"^34.2.0","pngjs":"^7.0.0"}}

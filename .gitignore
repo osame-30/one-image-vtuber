@@ -1,0 +1,16 @@
+# your character, work files and outputs
+input/
+work/
+harness/review/
+# third-party tools (download them yourself)
+psd2live/
+Anime2.5DRig/
+harness/tools/realesrgan/
+harness/tools/psd_writer/node_modules/
+live_web/model/
+# per-user settings and secrets
+live_web/config.json
+.mcp_token
+.vts_token
+*.psd2live
+__pycache__/

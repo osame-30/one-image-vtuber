@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: psd2live そのものの不具合
+    url: https://github.com/tsunehimatoi/psd2live/issues
+    about: psd2live の画面や書き出しの不具合は、psd2live の作者へ
+  - name: See-through（レイヤー分け）そのものの不具合
+    url: https://github.com/shitagaki-lab/see-through/issues
+    about: レイヤーの分け方の不具合は、See-through の作者へ

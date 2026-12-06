@@ -1,0 +1,8 @@
+# Python 3.11. Tested versions in comments.
+numpy          # 2.4.6
+pillow         # 13.0.0
+scipy          # 1.17.1
+scikit-image   # 0.26.0
+psd-tools>=1.26 # 1.26.1 (1.9 lacks the layer API redraw/psd.py uses)
+websockets     # vts_pose.py (VTube Studio API)
+playwright     # render_review.py (Anime2.5DRig preview); then: playwright install chromium

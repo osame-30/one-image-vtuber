@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ライブ（iPhone / Web カメラ）</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #3a3d44; color: #eee; font: 14px system-ui, sans-serif; }
+  .obs, .obs body { background: transparent; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #panel { position: fixed; left: 12px; top: 12px; background: rgba(20, 20, 24, .9); padding: 12px 14px; border-radius: 8px; max-width: 380px; line-height: 1.8; max-height: calc(100vh - 48px); overflow-y: auto; }
+  .obs #panel, #panel.hidden { display: none; }
+  #status.ok { color: #7ee787; } #status.bad { color: #ffb4a8; }
+  #ip { width: 9em; }
+  pre { font-size: 11px; margin: 4px 0 0; }
+  hr { border: 0; border-top: 1px solid #555; margin: 6px 0; }
+  #voiceBox { display: none; } #voiceBox.on { display: block; }
+  #level { width: 200px; } #mic { max-width: 170px; }
+  .vowel.done::after { content: " ✓"; color: #7ee787; } .vowel.rec { background: #c33; color: #fff; }
+  #camView { display: none; width: 160px; transform: scaleX(-1); } #camView.on { display: block; }
+  #camSel { max-width: 170px; }
+  #voiceStatus { color: #ffb4a8; } #voiceStatus.ok { color: #7ee787; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="panel">
+  <b>ライブ（iPhone / Web カメラ）</b> <small>H キーでこの枠を隠す</small><br>
+  iPhone の IP <input id="ip" placeholder="自動で探します"> <button id="save">接続</button><br>
+  <small>アプリに出る IP は使えないことがあります。空欄のままで大丈夫です。</small><br>
+  <span id="status">起動中…</span><br>
+  iPhone が無いとき：<button id="camStart">Web カメラで動かす</button> <select id="camSel"><option value="">既定のカメラ</option></select><br>
+  <video id="camView" muted playsinline></video>
+  <button id="calib">いまの顔の向きを正面にする（C キー）</button><br>
+  <label><input type="checkbox" id="flipYaw"> 左右の向きを反転</label><br>
+  <label><input type="checkbox" id="flipPitch"> 上下の向きを反転</label><br>
+  <label><input type="checkbox" id="flipRoll"> 首の傾きを反転</label><br>
+  <label><input type="checkbox" id="swapEyes"> 目・眉の左右を入れ替え</label><br>
+  表情：1〜7 キー、または iPhone のホットキー（0 キーで解除）<br>
+  <hr>
+  口の動かし方：
+  <label><input type="radio" name="mouth" value="iphone"> iPhone の口の形</label>
+  <label><input type="radio" name="mouth" value="voice"> 声</label>
+  <div id="voiceBox">
+    マイク <select id="mic"><option value="">既定のマイク</option></select> <button id="micStart">マイク開始</button><br>
+    音量 <meter id="level" min="-80" max="-10" value="-80"></meter> <span id="db">-</span><br>
+    感度 <input type="range" id="gate" min="-80" max="-20" step="1"> <span id="gateDb"></span>
+    <small>（これより大きい声で口が開く）</small><br>
+    母音の登録：ボタンを押して、その母音を 1.5 秒伸ばして言う<br>
+    <button class="vowel" data-v="a">あ</button> <button class="vowel" data-v="i">い</button>
+    <button class="vowel" data-v="u">う</button> <button class="vowel" data-v="e">え</button>
+    <button class="vowel" data-v="o">お</button><br>
+    <span id="voiceStatus"></span>
+  </div>
+  <hr>
+  <label><input type="checkbox" id="debug"> 受信した値を表示</label>
+  <pre id="values"></pre>
+</div>
+<script type="module">
+import { P2LPlayer } from "./model/p2l.js";
+import { VOWELS, startMic, average, classify } from "./voice.js";
+import { startCamera } from "./camera.js";
+
+// iPhone input -> Live2D parameter. Tune here.
+// [input, input range, parameter, output range, smoothing seconds (bigger = calmer)]
+// The head and eye ranges are the owner's VTube Studio ones (model vtube.json).
+const MAP = [
+  ["yaw", [-30, 30], "ParamAngleX", [-45, 45], 0.06],
+  ["pitch", [-30, 30], "ParamAngleY", [-30, 30], 0.06],
+  ["roll", [-30, 30], "ParamAngleZ", [-24, 36], 0.06], // rest 6 = upright (the art tilts 6°)
+  ["yaw", [-30, 30], "ParamBodyAngleX", [-10, 10], 0.12],
+  ["pitch", [-30, 30], "ParamBodyAngleY", [-10, 10], 0.12],
+  ["roll", [-30, 30], "ParamBodyAngleZ", [-10, 10], 0.12],
+  ["eyeOpenL", [0.25, 0.8], "ParamEyeLOpen", [0, 1], 0.025],
+  ["eyeOpenR", [0.25, 0.8], "ParamEyeROpen", [0, 1], 0.025],
+  ["smile", [0.35, 0.8], "ParamEyeLSmile", [0, 1], 0.06],
+  ["smile", [0.35, 0.8], "ParamEyeRSmile", [0, 1], 0.06],
+  // Owner asked for livelier eyes (12-02): half the input range = twice the gain. Back to ±0.5/±0.4 if they jitter.
+  ["gazeX", [-0.25, 0.25], "ParamEyeBallX", [-1, 1], 0.05],
+  ["gazeY", [-0.2, 0.2], "ParamEyeBallY", [-1, 1], 0.05],
+  ["browL", [-0.5, 0.5], "ParamBrowLY", [-1, 1], 0.06],
+  ["browR", [-0.5, 0.5], "ParamBrowRY", [-1, 1], 0.06],
+  ["mouthOpen", [0.04, 0.35], "ParamMouthOpenY", [0, 1], 0.035],
+  ["vowelI", [0.1, 0.4], "ParamVowelI", [0, 1], 0.04],
+  ["vowelU", [0.2, 0.7], "ParamVowelU", [0, 1], 0.04],
+  ["vowelE", [0.15, 0.5], "ParamVowelE", [0, 1], 0.04],
+  ["vowelO", [0.1, 0.5], "ParamVowelO", [0, 1], 0.04],
+];
+const BLINK = 1, BREATH = 2;
+// Voice mode drives these from the mic instead (dB above the 感度 gate that opens the mouth fully).
+const GAZE_UP = 0.5; // looking up only: 1 = same as down, smaller = weaker (owner asked 12-02)
+const MOUTH = { open: "ParamMouthOpenY", i: "ParamVowelI", u: "ParamVowelU", e: "ParamVowelE", o: "ParamVowelO" };
+const MOUTH_PARAMS = new Set(Object.values(MOUTH));
+const VOICE_RANGE_DB = 30;
+
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+if (query.has("obs")) document.documentElement.classList.add("obs");
+let cfg = { iphone: "", flipYaw: false, flipPitch: false, flipRoll: false, swapEyes: false, calib: { yaw: 0, pitch: 0, roll: 0 }, mouth: "iphone", gate: -45, vowels: {} };
+
+const wrap = (a) => ((((a + 180) % 360) + 360) % 360) - 180; // Unity sends eulers as 0..360
+const remap = (v, [a, b], [c, d]) => c + (d - c) * Math.min(1, Math.max(0, (v - a) / (b - a)));
+
+let raw = { yaw: 0, pitch: 0, roll: 0 };
+function inputs(d) {
+  const b = {};
+  for (const s of d.BlendShapes || []) b[s.k] = s.v;
+  const g = (k) => b[k] || 0;
+  const r = d.Rotation || {};
+  // VTS sends its own FaceAngle order: x = turn left/right, y = up/down, z = tilt, with up/down and
+  // tilt the opposite way to this model (owner-tested 11-29), so the flip boxes start unticked.
+  raw = { yaw: wrap(r.x || 0), pitch: -wrap(r.y || 0), roll: -wrap(r.z || 0) };
+  const sign = (flip) => (flip ? -1 : 1);
+  // ARKit's Left/Right are the person's own sides. Mirrored, the person's right eye is the avatar's left.
+  const L = cfg.swapEyes ? "Left" : "Right", R = cfg.swapEyes ? "Right" : "Left";
+  const brow = (side) => 0.5 * g("BrowInnerUp") + 0.5 * g("BrowOuterUp" + side) - g("BrowDown" + side);
+  return {
+    yaw: sign(cfg.flipYaw) * wrap(raw.yaw - cfg.calib.yaw),
+    pitch: sign(cfg.flipPitch) * wrap(raw.pitch - cfg.calib.pitch),
+    roll: sign(cfg.flipRoll) * wrap(raw.roll - cfg.calib.roll),
+    eyeOpenL: 1 - g("EyeBlink" + L),
+    eyeOpenR: 1 - g("EyeBlink" + R),
+    smile: (g("MouthSmileLeft") + g("MouthSmileRight")) / 2,
+    // + = toward the screen's right: the person looking to their right, as in a mirror.
+    gazeX: (g("EyeLookInLeft") + g("EyeLookOutRight") - g("EyeLookOutLeft") - g("EyeLookInRight")) / 2,
+    gazeY: ((up) => (up > 0 ? GAZE_UP * up : up))((g("EyeLookUpLeft") + g("EyeLookUpRight") - g("EyeLookDownLeft") - g("EyeLookDownRight")) / 2),
+    browL: brow(L),
+    browR: brow(R),
+    mouthOpen: g("JawOpen") - g("MouthClose"),
+    vowelI: (g("MouthStretchLeft") + g("MouthStretchRight")) / 2,
+    vowelU: g("MouthPucker"),
+    vowelE: (g("MouthLowerDownLeft") + g("MouthLowerDownRight")) / 2,
+    vowelO: g("MouthFunnel"),
+  };
+}
+
+async function saveConfig(patch) {
+  const res = await fetch("/config", { method: "POST", body: JSON.stringify(patch) });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error);
+  cfg = body;
+}
+
+let player;
+try {
+  player = await P2LPlayer.create($("stage"), "model/p2l_runtime.wasm", "model/model.p2lrt");
+} catch (e) {
+  $("status").textContent = "モデルを読み込めません: " + e;
+  throw e;
+}
+window.player = player; // for tuning from the devtools console
+player.stop(); // driven by the loop below, so parameters land in the same frame
+player.view = { zoom: Number(query.get("zoom") || 1), x: Number(query.get("x") || 0), y: Number(query.get("y") || 0) };
+
+const defaults = {}, current = {}, target = {}, tau = {};
+for (const p of player.parameterRanges()) defaults[p.id] = p.default;
+for (const [, , param, , t] of MAP) {
+  if (!(param in defaults)) console.warn("model has no", param);
+  current[param] = target[param] = defaults[param] ?? 0;
+  tau[param] = t;
+}
+
+let lastPacket = -1e9, faceFound = false, lastInputs = {}, lastHotkey = 0, expression = null;
+function setExpression(n) {
+  const id = player.expressions[n - 1] ?? null;
+  expression = id && id !== expression ? id : null;
+  player.expression(expression);
+}
+
+const events = new EventSource("/events");
+// Expression keys pressed on any page come back through the server, so the OBS page follows.
+events.addEventListener("key", (e) => {
+  const n = Number(e.data);
+  if (n === 0) player.expression((expression = null));
+  else setExpression(n);
+});
+// Voice mouth, sent by whichever page has the mic on (the OBS page can't use a mic itself).
+const voiceTarget = {};
+let lastMouth = -1e9;
+events.addEventListener("mouth", (e) => {
+  const m = JSON.parse(e.data);
+  for (const k in MOUTH) voiceTarget[MOUTH[k]] = m[k];
+  lastMouth = performance.now();
+});
+events.onmessage = (e) => {
+  const d = JSON.parse(e.data);
+  lastPacket = performance.now();
+  faceFound = !!d.FaceFound;
+  if (faceFound) {
+    lastInputs = inputs(d);
+    for (const [src, inRange, param, outRange] of MAP) target[param] = remap(lastInputs[src], inRange, outRange);
+  }
+  if (d.Hotkey > 0 && lastPacket - lastHotkey > 500) {
+    lastHotkey = lastPacket;
+    setExpression(d.Hotkey);
+  }
+};
+
+let last = performance.now(), wasTracking = null, shown = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  const tracking = faceFound && now - lastPacket < 400;
+  if (tracking !== wasTracking) {
+    player.behaviors(tracking ? BREATH : BLINK | BREATH); // auto-blink only while no face is seen
+    wasTracking = tracking;
+  }
+  const voice = cfg.mouth === "voice", voiceLive = now - lastMouth < 500;
+  for (const param in current) {
+    let goal = tracking ? target[param] : defaults[param], t = tracking ? tau[param] : 0.3;
+    if (voice && MOUTH_PARAMS.has(param)) [goal, t] = [voiceLive ? voiceTarget[param] : defaults[param], tau[param]];
+    current[param] += (goal - current[param]) * (1 - Math.exp(-dt / t));
+    player.setParameter(param, current[param]);
+  }
+  player.update(dt);
+  player.draw();
+  if ($("debug").checked && now - shown > 200) {
+    shown = now;
+    const fmt = (o) => Object.entries(o).map(([k, v]) => `${k.padEnd(10)} ${v.toFixed(2)}`).join("\n");
+    $("values").textContent = `向き(生) yaw ${raw.yaw.toFixed(1)} pitch ${raw.pitch.toFixed(1)} roll ${raw.roll.toFixed(1)}\n` + fmt(lastInputs);
+  } else if (!$("debug").checked) $("values").textContent = "";
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Web camera: this page tracks the face and sends it through the server like the iPhone does.
+let cam = null, camSending = false;
+function sendFace(p) {
+  if (camSending) return; // drop frames while the last one is on its way
+  camSending = true;
+  fetch("/face", { method: "POST", body: JSON.stringify(p) }).catch(() => {}).finally(() => (camSending = false));
+}
+async function listCams() {
+  const keep = localStorage.cam || "";
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput" && d.deviceId);
+  $("camSel").replaceChildren(new Option("既定のカメラ", ""), ...cams.map((d) => new Option(d.label || "カメラ", d.deviceId)));
+  $("camSel").value = cams.some((d) => d.deviceId === keep) ? keep : "";
+}
+$("camStart").onclick = async () => {
+  if (cam) {
+    cam.stop();
+    cam = null;
+    $("camView").classList.remove("on");
+    $("camStart").textContent = "Web カメラで動かす";
+    return;
+  }
+  $("camStart").disabled = true;
+  $("camStart").textContent = "準備中…";
+  try {
+    cam = await startCamera($("camView"), $("camSel").value, sendFace);
+    $("camView").classList.add("on");
+    $("camStart").textContent = "Web カメラを止める";
+    await listCams();
+  } catch (e) {
+    $("camStart").textContent = "Web カメラで動かす";
+    alert("Web カメラを使えません: " + e.message);
+  } finally {
+    $("camStart").disabled = false;
+  }
+};
+$("camSel").onchange = () => {
+  localStorage.cam = $("camSel").value;
+  if (cam) { $("camStart").click(); $("camStart").click(); } // stop (at once), then start with the new camera
+};
+listCams();
+
+// Setup panel. Settings live in the server's config.json, so the OBS page picks them up too.
+function showConfig() {
+  if (document.activeElement !== $("ip")) $("ip").value = cfg.iphone;
+  for (const k of ["flipYaw", "flipPitch", "flipRoll", "swapEyes"]) $(k).checked = cfg[k];
+  for (const r of document.querySelectorAll("[name=mouth]")) r.checked = r.value === cfg.mouth;
+  $("voiceBox").classList.toggle("on", cfg.mouth === "voice");
+  if (document.activeElement !== $("gate")) $("gate").value = cfg.gate;
+  $("gateDb").textContent = `${cfg.gate} dB`;
+  for (const b of document.querySelectorAll(".vowel")) b.classList.toggle("done", b.dataset.v in cfg.vowels);
+}
+
+// Voice mouth: this page listens to the mic and sends the mouth to every page through the server.
+let mic = null, recording = null, sending = false;
+const allVowels = () => VOWELS.every((v) => v in cfg.vowels);
+function onVoice(a) {
+  $("level").value = a.db;
+  $("db").textContent = `${a.db.toFixed(0)} dB`;
+  const loud = a.db > cfg.gate;
+  if (recording && loud) recording.prints.push(a.print);
+  const open = Math.min(1, Math.max(0, (a.db - cfg.gate) / VOICE_RANGE_DB));
+  const w = loud && allVowels() ? classify(a.print, cfg.vowels) : {};
+  if (sending || cfg.mouth !== "voice") return; // drop frames while the last one is on its way
+  sending = true;
+  fetch("/mouth", { method: "POST", body: JSON.stringify({ open, i: w.i || 0, u: w.u || 0, e: w.e || 0, o: w.o || 0 }) })
+    .catch(() => {}).finally(() => (sending = false));
+}
+const KANA = { a: "あ", i: "い", u: "う", e: "え", o: "お" };
+// One vowel at a time: the other buttons wait, and a timer (not the mic) ends the take.
+function recordVowel(button) {
+  if (!mic) return voiceNote("先に「マイク開始」を押してください");
+  if (recording) return;
+  const v = button.dataset.v;
+  recording = { v, prints: [] };
+  for (const b of document.querySelectorAll(".vowel")) b.disabled = b !== button;
+  button.classList.add("rec");
+  voiceNote(`「${KANA[v]}」を録音中…「${KANA[v]}ーー」と伸ばして言ってください`);
+  setTimeout(() => {
+    const { prints } = recording;
+    recording = null;
+    button.classList.remove("rec");
+    for (const b of document.querySelectorAll(".vowel")) b.disabled = false;
+    if (prints.length < 10) return voiceNote(`「${KANA[v]}」：声が小さくて登録できませんでした。感度を下げるか、大きめの声で`);
+    saveConfig({ vowels: { ...cfg.vowels, [v]: average(prints) } })
+      .then(() => { showConfig(); voiceNote(`「${KANA[v]}」を登録しました`, true); })
+      .catch((e) => voiceNote(`「${KANA[v]}」を保存できませんでした: ${e.message}`));
+  }, 1500);
+}
+let noteHold = 0; // the 1-second status refresh leaves a registration message up this long
+function voiceNote(text, ok = false, hold = 4000) {
+  [$("voiceStatus").textContent, $("voiceStatus").className] = [text, ok ? "ok" : ""];
+  noteHold = performance.now() + hold;
+}
+async function listMics() {
+  const keep = localStorage.mic || "";
+  const mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default");
+  $("mic").replaceChildren(new Option("既定のマイク", ""), ...mics.map((d) => new Option(d.label || "マイク", d.deviceId)));
+  $("mic").value = mics.some((d) => d.deviceId === keep) ? keep : "";
+}
+$("micStart").onclick = async () => {
+  mic?.stop();
+  try {
+    mic = await startMic($("mic").value, onVoice);
+    $("micStart").textContent = "マイクを開き直す";
+    await listMics();
+  } catch (e) {
+    mic = null;
+    voiceNote("マイクを使えません: " + e.message);
+  }
+};
+$("mic").onchange = () => { localStorage.mic = $("mic").value; if (mic) $("micStart").click(); };
+for (const r of document.querySelectorAll("[name=mouth]")) r.onchange = () => saveConfig({ mouth: r.value }).then(showConfig);
+$("gate").onchange = (e) => saveConfig({ gate: Number(e.target.value) }).then(showConfig);
+for (const b of document.querySelectorAll(".vowel")) b.onclick = () => recordVowel(b);
+listMics();
+$("save").onclick = () => saveConfig({ iphone: $("ip").value }).then(showConfig, (e) => alert("IP が正しくありません: " + e.message));
+for (const k of ["flipYaw", "flipPitch", "flipRoll", "swapEyes"]) $(k).onchange = (e) => saveConfig({ [k]: e.target.checked });
+const calibrate = () => saveConfig({ calib: raw });
+$("calib").onclick = calibrate;
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" && e.target.type !== "checkbox") return;
+  if (e.key === "h" || e.key === "H") $("panel").classList.toggle("hidden");
+  else if (e.key === "c" || e.key === "C") calibrate();
+  else if (e.key >= "0" && e.key <= "9") fetch("/key", { method: "POST", body: JSON.stringify({ n: Number(e.key) }) });
+});
+
+async function poll() {
+  try {
+    const s = await (await fetch("/status")).json();
+    cfg = s.config;
+    showConfig();
+    const el = $("status");
+    if (s.age == null || s.age > 2)
+      [el.textContent, el.className] = ["iPhone を探しています…（アプリを前面に出したまま、PC と同じ Wi-Fi に）", "bad"];
+    else [el.textContent, el.className] = [(s.source === "camera" ? "Web カメラで" : "") + `受信中 ${s.pps}/秒` + (faceFound ? "" : "（顔が見つかりません）"), faceFound ? "ok" : "bad"];
+    if (cfg.mouth === "voice" && !recording && performance.now() > noteHold) {
+      if (!mic && performance.now() - lastMouth > 1000) voiceNote("マイクが止まっています。「マイク開始」を押してください", false, 0);
+      else if (!allVowels()) voiceNote("母音が未登録なので、口は開け閉めだけです。あいうえおを登録してください", false, 0);
+      else voiceNote(mic ? "声で口が動いています。このタブは閉じないでください（後ろに回すのは大丈夫）" : "声の口：別のページのマイクで動いています", true, 0);
+    }
+  } catch {
+    [$("status").textContent, $("status").className] = ["server.py が止まっています", "bad"];
+  }
+  setTimeout(poll, 1000);
+}
+poll();
+</script>
+</body>
+</html>

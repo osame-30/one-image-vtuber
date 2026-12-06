@@ -1,0 +1,60 @@
+{
+    "protocol": 1,
+    "id": "oneimagevtuber.finish",
+    "version": "0.1.0",
+    "name": "One Image VTuber Finish",
+    "algorithms": [
+        {
+            "type": "oneimagevtuber.finish/far_ear",
+            "version": 1,
+            "name": "奥の耳を隠す",
+            "category": "plugins",
+            "targets": [
+                "mesh"
+            ],
+            "reads": [
+                "mesh",
+                "deformer",
+                "parameter",
+                "rest_pose"
+            ],
+            "writes": [
+                "mesh"
+            ],
+            "composableKinds": [
+                "mesh"
+            ],
+            "creates": [],
+            "modifies": [
+                "mesh.opacity"
+            ],
+            "configSchema": {
+                "type": "object",
+                "properties": {
+                    "strength": {
+                        "type": "number",
+                        "title": "強さ",
+                        "description": "0 で何もしない。1 で、奥の耳を「半分になる角度」で半分、その 2 倍で消す",
+                        "minimum": 0.0,
+                        "maximum": 1.0,
+                        "default": 1.0
+                    },
+                    "half_angle": {
+                        "type": "number",
+                        "title": "半分になる角度",
+                        "description": "奥の耳が半分の濃さになる角度 X（この 2 倍で消える）",
+                        "minimum": 1.0,
+                        "maximum": 45.0,
+                        "default": 15.0
+                    }
+                },
+                "additionalProperties": false
+            },
+            "defaults": {
+                "strength": 1.0,
+                "half_angle": 15.0
+            },
+            "parameters": []
+        }
+    ]
+}
