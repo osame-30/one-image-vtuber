@@ -1,6 +1,6 @@
 # one-image-vtuber — 一枚絵から VTuber モデルへ
 
-> **β版です。** 自動で作ったモデルは、作者が 1 体目を手で仕上げたモデル（首・口・メガネを 1 つずつ調整したもの）に、まだ及びません。見た目は改善中です。気づいたことは [Issue](../../issues/new/choose) で教えてください。
+> **β版です。** 自動で作ったモデルは、作者の 1 体目のモデル（Claude Code の Opus 5.5・思考「超高」に、独自の仕組みで首・口・メガネを 1 つずつ微調整させたもの。下の「作例の記録」）に、まだ及びません。見た目は改善中です。気づいたことは [Issue](../../issues/new/choose) で教えてください。
 
 **English summary.** A free, end-to-end workflow for turning a single anime illustration into a Live2D model you can
 stream with, without hand rigging in Cubism Editor: AI layer separation with
@@ -8,9 +8,9 @@ stream with, without hand rigging in Cubism Editor: AI layer separation with
 parts (closed eyes, open mouth, the forehead under the bangs) with PixAI and packs everything into a PSD that
 [psd2live](https://github.com/tsunehimatoi/psd2live) rigs as it is, and a finishing tool that fixes how the ears and
 the jaw line look when the head turns. Double-click `.bat` files for people who don't code; the same commands
-(`python -m redraw`, `python -m finish`) for AI agents. The scripts that built the first model by hand are kept as a
-record. Docs are in Japanese. Windows, Python 3. MIT license. **Beta:** the automatic result does not yet match
-the hand-finished first model.
+(`python -m redraw`, `python -m finish`) for AI agents. The scripts and the AI harness that fine-tuned the first
+model part by part (Claude Opus 5.5, extra-high effort) are kept as a record. Docs are in Japanese. Windows, Python 3. MIT license. **Beta:** the automatic result does not yet match
+that AI-fine-tuned first model.
 
 ---
 
@@ -167,9 +167,9 @@ python -m finish --token <トークン>                   # 開いているモ�
 - [docs/design/2026-12-05-phase0-findings.md](docs/design/2026-12-05-phase0-findings.md)：psd2live 3.9.1 の調査結果（作例 4 体）
 - [docs/plans/](docs/plans/)：仕上げ、描き直し、PSD にまとめる部分の、それぞれの計画と結果
 
-## 作例の記録（1 体目を手で作ったとき）
+## 作例の記録（1 体目を AI に微調整させたとき）
 
-この道具を作る前に、1 体のキャラを手作業に近いやり方で作りました。そのときのスクリプトと記録を残してあります。**キャラ専用の座標や範囲が多く、そのままでは他のキャラに使えません。** 読み物として、または上級者が自分で直して使うためのものです。作例キャラの絵は入っていません。
+この道具を作る前に、1 体のキャラを、Claude Code（Opus 5.5・思考「超高」）に独自の仕組み（下の「作る AI と判定する AI」）で 1 パーツずつ微調整させて作りました。そのときのスクリプトと記録を残してあります。**キャラ専用の座標や範囲が多く、そのままでは他のキャラに使えません。** 読み物として、または上級者が自分で直して使うためのものです。作例キャラの絵は入っていません。
 
 作業の詳しい記録（数値、ハマったところ、教訓）は [docs/workflow.md](docs/workflow.md) にあります。
 
@@ -267,7 +267,7 @@ python harness/tools/vts_pose.py deploy work/s3/vts    # VTS のモデルフォ�
 
 ### 作る AI と判定する AI
 
-作業は Claude Code（Opus）で進め、品質の判定は別の AI に任せました。
+作業は Claude Code（Opus 5.5・思考「超高」）で進め、品質の判定は別の AI に任せました。
 
 - 判定基準は [harness/QUALITY_BAR.md](harness/QUALITY_BAR.md)（目標は個人勢の上位〜にじさんじ級の 2D）。
 - `.claude/agents/vtuber-artist.md`（素材の手直し役）と `.claude/agents/vtuber-qa.md`（判定役）が、そのサブエージェントの定義です。
