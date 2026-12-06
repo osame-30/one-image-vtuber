@@ -1,5 +1,7 @@
 # one-image-vtuber — 一枚絵から VTuber モデルへ
 
+> **β版です。** 自動で作ったモデルは、作者が 1 体目を手で仕上げたモデル（首・口・メガネを 1 つずつ調整したもの）に、まだ及びません。見た目は改善中です。気づいたことは [Issue](../../issues/new/choose) で教えてください。
+
 **English summary.** A free, end-to-end workflow for turning a single anime illustration into a Live2D model you can
 stream with, without hand rigging in Cubism Editor: AI layer separation with
 [See-through](https://github.com/shitagaki-lab/see-through) on a free Kaggle GPU, a helper that redraws the missing
@@ -7,7 +9,8 @@ parts (closed eyes, open mouth, the forehead under the bangs) with PixAI and pac
 [psd2live](https://github.com/tsunehimatoi/psd2live) rigs as it is, and a finishing tool that fixes how the ears and
 the jaw line look when the head turns. Double-click `.bat` files for people who don't code; the same commands
 (`python -m redraw`, `python -m finish`) for AI agents. The scripts that built the first model by hand are kept as a
-record. Docs are in Japanese. Windows, Python 3. MIT license.
+record. Docs are in Japanese. Windows, Python 3. MIT license. **Beta:** the automatic result does not yet match
+the hand-finished first model.
 
 ---
 
@@ -16,7 +19,7 @@ record. Docs are in Japanese. Windows, Python 3. MIT license.
 このリポジトリの道具は 2 つです。
 
 - **描き直し補助**（`描き直し1〜3.bat`）：AI のレイヤー分けには無い「閉じた目」「開いた口」「前髪の下のおでこ」を PixAI（または自分の PC の Stable Diffusion）で描き足し、psd2live がそのまま読める PSD にまとめる。
-- **仕上げ**（`仕上げ.bat`）：psd2live のモデルで、顔を回したときの耳と、耳の横の輪郭線を、Live2D の定番の見え方に直す。
+- **仕上げ**（`仕上げ.bat`）：psd2live のモデルで、顔を回したときの耳と、耳の横の輪郭線と、メガネを、Live2D の定番の見え方に直す。
 
 どちらも、コードを書かない人はダブルクリックで、AI エージェント（Claude Code、Codex など）に任せる人は同じコマンドで使えます。
 
@@ -28,7 +31,7 @@ record. Docs are in Japanese. Windows, Python 3. MIT license.
 | 2 | レイヤーに分ける | See-through（Kaggle の無料 GPU）、[kaggle/](kaggle/) のノートブック | 無料 |
 | 3 | 閉じ目・開いた口・おでこを描き足し、PSD にまとめる | PixAI、または自分の PC の Stable Diffusion（GPU がある人）、`描き直し1〜3.bat` | 無料（PixAI は毎日のログインでもらえるクレジット） |
 | 4 | 自動でリグを作る | psd2live 3.9.1 以降 | 無料 |
-| 5 | 耳と輪郭線を仕上げる | `仕上げ.bat` | 無料 |
+| 5 | 耳・輪郭線・メガネを仕上げる | `仕上げ.bat` | 無料 |
 | 6 | 配信する | VTube Studio、または [live_web/](live_web/)（iPhone か Web カメラ → ブラウザ） | 無料（VTube Studio の無料版には制限あり） |
 
 ## 用意するもの
@@ -92,16 +95,16 @@ See-through のレイヤーには、閉じた目・開いた口・前髪の下�
 
 首に白っぽい輪が見えるときは、See-through が服の襟の後ろ側を首の手前に描いています。psd2live で服と首を選び、「前後に分層」で直せます（psd2live の手引き書の「前後に分層」）。
 
-## 5. 耳と輪郭線を仕上げる
+## 5. 耳・輪郭線・メガネを仕上げる
 
-psd2live の自動リグは、顔を回すと奥の耳が出てきて、手前の耳が隠れます（作例 4 体すべて。[調査結果](docs/design/2026-12-05-phase0-findings.md)）。仕上げで、Live2D の定番の見え方に直します。
+psd2live の自動リグは、顔を回すと奥の耳が出てきて、手前の耳が隠れます（作例 4 体すべて。[調査結果](docs/design/2026-12-05-phase0-findings.md)）。メガネは顔の曲面に貼られるので、横を向くとフレームが曲がって細くなり、上下を向くと目から大きくずれます。仕上げで、Live2D の定番の見え方に直します。
 
 1. psd2live でモデルを開きます。
 2. psd2live の 設定 → MCP で「MCP サービスを有効にする」に印を付け、「適用して再起動」を押します。
 3. `仕上げ.bat` をダブルクリックします。初回だけ、同じ画面の「アクセストークン」をコピーして貼り付けます。
 4. 前後の比較画像が開きます。気に入ったら psd2live で保存します（Ctrl+S）。戻すときは、psd2live の履歴で「仕上げの前」を選びます。
 
-直すもの：奥の耳（頬の裏へ隠す）、手前の耳（輪郭から離さない）、耳の横の輪郭線（手前側で薄くする）。耳の無いモデルでは、耳と輪郭線を飛ばしたことを表示します。
+直すもの：奥の耳（頬の裏へ隠す）、手前の耳（輪郭から離さない）、耳の横の輪郭線（手前側で薄くする）、メガネ（曲げずに頭に付け直し、どの角度でも目の上に乗せる）。耳やメガネの無いモデルでは、飛ばしたことを表示します。メガネを直すと、メガネのレイヤーのタグが headwear に変わり、リグを一度作り直します（数分かかります）。
 
 ### プラグイン版（試作：奥の耳だけ）
 
@@ -125,7 +128,7 @@ python -m redraw guide <元の絵> <See-throughのPSD>   # 下絵（work/redraw/
 python -m redraw auto --model animagine -n 4        # PixAI の代わりに、Forge（--api）で描き直す
 python -m redraw import                               # in フォルダの絵を取り込む
 python -m redraw psd                                  # model.psd にまとめる
-python -m finish --token <トークン>                   # 開いているモデルの耳と輪郭線を仕上げる（環境変数 P2L_TOKEN でも可）
+python -m finish --token <トークン>                   # 開いているモデルの耳・輪郭線・メガネを仕上げる（環境変数 P2L_TOKEN でも可）
 ```
 
 - どれも `--out <フォルダ>`（置き場所）と `--no-view`（終わったあとフォルダや画像を開かない）が使えます。くわしくは `--help`。
@@ -150,6 +153,7 @@ python -m finish --token <トークン>                   # 開いているモ�
 - 閉じ目に、うすいまぶたの線や髪の切れ端が残ることがあります（上の「うまくいかないとき」）。
 - 首の白っぽい輪は、自動では直りません。psd2live の「前後に分層」で直します。
 - 仕上げの輪郭線は、耳の横が髪に隠れているモデルでは、効き目を目で確かめられていません。
+- 仕上げのメガネは、メガネが 1 枚のレイヤー（See-through の `eyewear`）のときだけ直します。確かめたのは作者のキャラ 1 体です。See-through が顔や髪にメガネのうすい跡を残すことがあり、大きく横を向くと、その跡が見えることがあります。
 - live_web の Web カメラは、描いた顔（作者のキャラを向きを変えて描いた絵）で、向きと目の左右の符号を確かめました。人の顔の本物のカメラでは、まだ十分に確かめていません。逆に動くときは、画面の「反転」の印で直せます。
 - 「作例の記録」のスクリプトは、1 体目のキャラ専用です。そのままでは、ほかのキャラに使えません。
 

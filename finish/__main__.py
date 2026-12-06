@@ -1,11 +1,12 @@
-"""仕上げツール v1：psd2live で開いているモデルの耳と、耳の横の輪郭線を、顔を回したときに自然に見えるように直す。
-ダブルクリックは 仕上げ.bat。エージェントからは  python -m finish [--port 23871] [--token T] [--parts ears,line]"""
+"""仕上げツール：psd2live で開いているモデルの耳と、耳の横の輪郭線と、メガネを、顔を回したときに自然に見えるように直す。
+ダブルクリックは 仕上げ.bat。エージェントからは  python -m finish [--port 23871] [--token T] [--parts ears,line,glasses]"""
 import argparse, os, sys, time, urllib.error
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
 
+from . import glasses
 from .ears import far_ear, near_ear, near_signs
 from .line import apply_lines
 from .p2l import P2L, P2LError, ROOT
@@ -52,10 +53,11 @@ def compare(before, after, path):
 
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser(prog="python -m finish", description="耳と、耳の横の輪郭線を仕上げる")
+    ap = argparse.ArgumentParser(prog="python -m finish", description="耳と、耳の横の輪郭線と、メガネを仕上げる")
     ap.add_argument("--port", type=int, default=23871)
     ap.add_argument("--token", help="psd2live の MCP のアクセストークン（省くと保存したものか、聞く）")
-    ap.add_argument("--parts", default="ears,line", help="ears（耳）と line（耳の横の輪郭線）。カンマ区切り")
+    ap.add_argument("--parts", default="ears,line,glasses",
+                    help="ears（耳）、line（耳の横の輪郭線）、glasses（メガネ）。カンマ区切り")
     ap.add_argument("--out", help="比較画像の置き場所（省くと work/finish/<日時>）")
     ap.add_argument("--open", help="テスト用：このプロジェクトを開いてから仕上げる（保存していない変更は捨てる）")
     ap.add_argument("--no-view", action="store_true", help="終わったあと比較画像を開かない")
@@ -85,13 +87,16 @@ def main(argv=None):
     if m.face is None:
         print("顔のレイヤー（役割 face）が見つからないので、何もしませんでした。")
         return 2
-    if not m.ears:
+    m.glasses, note = glasses.find(L) if "glasses" in parts else (None, "")
+    if note:
+        print(note)
+    if not m.ears and not m.glasses:
         print("直せるところが無かったので、何も変えていません。")
         return 0
     params = {q["id"]: q for q in p.call("workspace_overview", {})["parameters"]["items"]}
     m.xmax = float(params.get("ParamAngleX", {}).get("max", 30.0))
     ymax = float(params.get("ParamAngleY", {}).get("max", 30.0))
-    m.rect = rect_of([m.face] + m.ears)
+    m.rect = rect_of([m.face] + m.ears + ([m.glasses[0]] if m.glasses else []))
     out = Path(a.out) if a.out else ROOT / "work/finish" / time.strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
 
@@ -103,6 +108,8 @@ def main(argv=None):
     rest0 = p.render(m.rect, ids, {}, edge=edge)
     added = []
     try:
+        if m.glasses:   # first: it regenerates the rig, which would drop the ear moves on generated warps
+            glasses.fix(p, m, print)
         if m.ears:
             m.near = near_signs(p, m)
         if "ears" in parts and m.ears:
@@ -115,7 +122,7 @@ def main(argv=None):
         k = rest1.shape[1] / m.rect[2]
         seams = [((l["bounds"][0] - m.rect[0]) * k, (l["bounds"][1] - m.rect[1]) * k,
                   (l["bounds"][2] - m.rect[0]) * k, (l["bounds"][3] - m.rect[1]) * k) for l in added]
-        bad = rest_change(rest0, rest1, seams)
+        bad = rest_change(rest0, rest1, seams, noise=1 if m.glasses else 0)
         if bad:
             raise P2LError(bad)
     except Exception as e:

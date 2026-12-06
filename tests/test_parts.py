@@ -51,13 +51,23 @@ class RestChange(unittest.TestCase):
         a = np.zeros((10, 10, 4), np.uint8); b = a.copy(); b[5, 5, 0] = 1
         self.assertIn("1 画素", rest_change(a, b))
 
+    def test_noise_allows_a_level_of_one(self):   # the regenerated glasses resample by 1 level
+        a = np.zeros((10, 10, 4), np.uint8); b = a.copy(); b[5, 5, 0] = 1
+        self.assertEqual(rest_change(a, b, noise=1), "")
+        b[5, 5, 0] = 2
+        self.assertIn("1 画素", rest_change(a, b, noise=1))
+
     def test_small_change_on_a_seam_is_ok(self):
         a = np.zeros((10, 10, 4), np.uint8); b = a.copy(); b[5, 5, 0] = 40
         self.assertEqual(rest_change(a, b, seams=[(4, 4, 6, 6)]), "")
 
     def test_big_change_on_a_seam_fails(self):
-        a = np.zeros((10, 10, 4), np.uint8); b = a.copy(); b[5, 5, 0] = 200
+        a = np.zeros((10, 10, 4), np.uint8); b = a.copy(); b[4:7, 4:7, 0] = 200    # 9 pixels
         self.assertIn("境目", rest_change(a, b, seams=[(4, 4, 6, 6)]))
+
+    def test_a_speck_on_a_seam_is_ok(self):
+        a = np.zeros((10, 10, 4), np.uint8); b = a.copy(); b[5, 5, 0] = 200; b[4, 6, 0] = 129
+        self.assertEqual(rest_change(a, b, seams=[(4, 4, 6, 6)]), "")
 
 
 if __name__ == "__main__":
