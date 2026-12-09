@@ -56,7 +56,7 @@ that AI-fine-tuned first model.
 | 正面を向き、両目を開け、口を閉じている（小さく笑う程度まで） | ○ 首振り・まばたき・口まで動きます。背景があっても、きれいに消えます |
 | 腕を上げている | △ 顔は動きますが、腕が画面の端で途切れます |
 | ウインクしている、口を大きく開けている | × 閉じた片目は開きません。開いた口は、描き直さないと、ふだんの顔で消えます。上や下を向くと顔が崩れます |
-| 髪や手が、顔に大きくかかっている | × レイヤーに分ける段階で、目や口がにじみます。ないはずのメガネが作られることもあります |
+| 細い髪が何本も目の上を横切っている、手が顔にかかっている | × レイヤーに分ける段階で、目や口がにじみます。ないはずのメガネが作られることもあります（目と目のあいだに前髪の束が下りていても、両目がはっきり見える絵は動きました） |
 
 元の絵は「正面・両目を開ける・口を閉じる・顔に何もかからない」がいちばんうまくいきます。
 
@@ -134,6 +134,8 @@ psd2live の自動リグは、顔を回すと奥の耳が出てきて、手前�
 
 ## AI エージェントから使う
 
+**全部を任せるとき：** エージェントに [skills/one-image-vtuber/SKILL.md](skills/one-image-vtuber/SKILL.md) を読ませ、「この絵からモデルを作って」と頼みます（Claude Code と Codex は、リポジトリの `CLAUDE.md`・`AGENTS.md` から自動でたどります）。エージェントは工程ごとに止まって画像を見せるので、見て「よい」と言ってから次へ進みます。アカウントのログインと PixAI で描く所は、人がします。失敗から分かった決まりは [ノウハウ集](skills/one-image-vtuber/references/knowhow.md) にためています。
+
 `.bat` と同じことをコマンドでできます。リポジトリ直下で実行します（必要な部品：`pip install -r requirements.txt`）。
 
 ```powershell
@@ -141,10 +143,14 @@ python -m redraw guide <元の絵> <See-throughのPSD>   # 下絵（work/redraw/
 python -m redraw auto --model animagine -n 4        # PixAI の代わりに、Forge（--api）で描き直す
 python -m redraw import                               # in フォルダの絵を取り込む
 python -m redraw psd                                  # model.psd にまとめる
+python -m finish.rig <model.psd> <保存先.psd2live>     # psd2live に取り込み、自動リグを作って保存する（画面を使わない）
 python -m finish --token <トークン>                   # 開いているモデルの耳・輪郭線・メガネを仕上げる（環境変数 P2L_TOKEN でも可）
+python -m finish --open <モデル> --save <保存先>      # モデルを開いて仕上げ、うまくいったら保存する
+python -m finish.review --open <モデル> --orig <元の絵>  # 確認用シート（正面・上下左右・斜め・閉じ目・開いた口を 1 枚に）
 ```
 
 - どれも `--out <フォルダ>`（置き場所）と `--no-view`（終わったあとフォルダや画像を開かない）が使えます。くわしくは `--help`。
+- psd2live は、画面を出さずに起動できます：`PSD2Live.exe mcp --port 23871 --token <英小文字と数字だけの 36 文字> --store <フォルダ> --profile full`。同じトークンを `P2L_TOKEN` に入れます。終わったら止めてください。
 - テスト：`python -m unittest discover -s tests`
 - Kaggle のノートブックを作り直す：`python kaggle/make_notebook.py`
 
@@ -222,6 +228,7 @@ harness/
   p2l_review.py        psd2live 自身の描画で確認用シート
   tools/               S2・S3 のスクリプト（下の表）
 examples/s1_material/  S1 の素材スクリプト（作例キャラ専用。読み物として）
+skills/one-image-vtuber/      一枚絵からモデルを作る全体の進め方（エージェント用のスキル。確認ポイントとノウハウ集つき）
 skills/live2d-3d-reference/   3D の参考頭で見え方を合わせる方法（Claude Code のスキル）
 .claude/agents/        作業役と判定役のサブエージェント定義
 live_web/              iPhone か Web カメラ → ブラウザの Live2D（OBS のブラウザソース用）
@@ -316,6 +323,8 @@ python harness/tools/vts_pose.py deploy work/s3/vts    # VTS のモデルフォ�
 | [Anime2.5DRig](https://github.com/852wa/Anime2.5DRig) | MIT | 作例の記録：試作と確認用のプレビュー |
 | [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) | BSD-3-Clause | 作例の記録：拡大 |
 | [Blender](https://www.blender.org/) | GPL | 作例の記録：3D の参考頭の描画 |
+
+**進め方を参考にしたプロジェクト：** エージェント向けのスキルの形（1 つのスキルと参考資料、工程ごとに止まって人が確かめる、失敗をノウハウ集にためる）は、[Keshin2D](https://github.com/rotejin/Keshin2D)、[vector-avator](https://github.com/grmchn/vector-avator)、[Charakuru](https://github.com/nanocle/Charakuru) の進め方を参考にしました。考え方だけを借りていて、文とコードは持ち込んでいません。
 
 Live2D Cubism Core と Cubism Editor は Live2D 社のソフトウェアです。このリポジトリのスクリプトは Cubism Editor を使いません。
 

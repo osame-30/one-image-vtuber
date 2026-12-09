@@ -36,6 +36,21 @@ def token(arg):
     return t
 
 
+def connect(port, tok):
+    """The psd2live connection, or None after telling the user what to do."""
+    try:
+        return P2L(port, token(tok))
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            TOKEN_FILE.unlink(missing_ok=True)
+            print("トークンが違いました。もう一度実行して、psd2live の 設定 → MCP のトークンを貼り直してください。")
+            return None
+        raise
+    except OSError:
+        print(NO_APP)
+        return None
+
+
 def poses(xmax, ymax):
     xs = [-xmax, -xmax * 2 / 3, -xmax / 3, 0, xmax / 3, xmax * 2 / 3, xmax]
     return [{"ParamAngleX": x} for x in xs] + [{"ParamAngleX": -xmax, "ParamAngleY": ymax},
@@ -60,19 +75,12 @@ def main(argv=None):
                     help="ears（耳）、line（耳の横の輪郭線）、glasses（メガネ）。カンマ区切り")
     ap.add_argument("--out", help="比較画像の置き場所（省くと work/finish/<日時>）")
     ap.add_argument("--open", help="テスト用：このプロジェクトを開いてから仕上げる（保存していない変更は捨てる）")
+    ap.add_argument("--save", help="うまくいったら、この場所に .psd2live として保存する（エージェント用）")
     ap.add_argument("--no-view", action="store_true", help="終わったあと比較画像を開かない")
     a = ap.parse_args(argv)
     parts = set(a.parts.split(","))
-    try:
-        p = P2L(a.port, token(a.token))
-    except urllib.error.HTTPError as e:
-        if e.code == 401:
-            TOKEN_FILE.unlink(missing_ok=True)
-            print("トークンが違いました。もう一度実行して、psd2live の 設定 → MCP のトークンを貼り直してください。")
-            return 2
-        raise
-    except OSError:
-        print(NO_APP)
+    p = connect(a.port, a.token)
+    if p is None:
         return 2
     if a.open:
         p.edit("project_open", {"path": str(Path(a.open).resolve()), "discard_unsaved": True})
@@ -133,7 +141,11 @@ def main(argv=None):
     compare(before, after, out / "compare.png")
     x = m.xmax
     print(f"比較画像：{out / 'compare.png'}（左が前、右が後。A〜G は角度 X {-x:g}〜{x:g}、H・I は上を向いて左右）")
-    print("気に入ったら psd2live で保存してください（Ctrl+S）。戻すときは、psd2live の履歴で「仕上げの前」を選びます。")
+    if a.save:
+        p.edit("project_save_as", {"path": str(Path(a.save).resolve())})
+        print(f"保存しました：{a.save}")
+    else:
+        print("気に入ったら psd2live で保存してください（Ctrl+S）。戻すときは、psd2live の履歴で「仕上げの前」を選びます。")
     if not a.no_view and os.name == "nt":
         os.startfile(out / "compare.png")
     return 0
